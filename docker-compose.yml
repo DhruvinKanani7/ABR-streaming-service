@@ -1,0 +1,125 @@
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ABR Streaming Service — Docker Compose
+#
+# Services:
+#   postgres  — stores video metadata + job state
+#   redis     — BullMQ job queue backend
+#   api       — Fastify HTTP API (upload, status, list)
+#   worker    — FFmpeg transcoding worker (BullMQ consumer)
+#   nginx     — serves frontend HTML, HLS segments, proxies /api → api:3000
+#
+# Shared volumes:
+#   uploads-data  — raw uploaded video files  (/data/uploads inside containers)
+#   hls-data      — transcoded HLS segments   (/data/hls    inside containers)
+#
+# After `docker compose up --build`:
+#   Frontend + player:  http://localhost:80
+#   API (direct):       http://localhost:3000
+#   Postgres:           localhost:5432
+#   Redis:              localhost:6379
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       streaming
+      POSTGRES_USER:     streaming
+      POSTGRES_PASSWORD: streaming_dev
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streaming"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Redis ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── API Server ─────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT:          "3000"
+      REDIS_HOST:    redis
+      REDIS_PORT:    "6379"
+      DATABASE_URL:  postgres://streaming:streaming_dev@postgres:5432/streaming
+      UPLOADS_DIR:   /data/uploads
+      HLS_DIR:       /data/hls
+      # This URL is what the API returns to the browser for streaming.
+      # ⚠ CHANGE THIS to your server's IP/hostname if not running locally.
+      NGINX_HLS_URL: http://localhost:80
+    volumes:
+      - uploads-data:/data/uploads
+      - hls-data:/data/hls
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── Transcoding Worker ─────────────────────────────────────────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_HOST:        redis
+      REDIS_PORT:        "6379"
+      DATABASE_URL:      postgres://streaming:streaming_dev@postgres:5432/streaming
+      JOB_CONCURRENCY:   "1"       # videos processed in parallel per worker instance
+      RENDITION_CONCURRENCY: "2"   # renditions processed in parallel per video
+    volumes:
+      - uploads-data:/data/uploads
+      - hls-data:/data/hls
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── Nginx (Frontend + HLS CDN + API Proxy) ─────────────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro     # serves index.html
+      - hls-data:/data/hls:ro                   # serves HLS segments
+    depends_on:
+      - api
+
+volumes:
+  pg-data:
+  redis-data:
+  uploads-data:   # raw uploads — shared between api & worker
+  hls-data:       # HLS output  — shared between worker & nginx
