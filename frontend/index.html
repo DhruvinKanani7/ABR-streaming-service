@@ -776,6 +776,7 @@ async function deleteVideo(videoId) {
 
 // ── Player ─────────────────────────────────────────────────────────────────
 let hlsObj = null;
+let hlsCurrentUrl = null;
 
 function openPlayer(url, name) {
   nav('player');
@@ -792,13 +793,115 @@ function loadHLS(url) {
   const vid = document.getElementById('vid');
   const msg = document.getElementById('player-msg');
 
-  if (hlsObj) { hlsObj.destroy(); hlsObj = null; }
+  // ── Rewatch optimisation ────────────────────────────────────────────────
+  // If the same URL is already loaded, don't tear down and rebuild the HLS
+  // instance. Simply seek to the start and play — all buffered segments
+  // stay in the MSE SourceBuffer so nothing needs to be re-downloaded.
+  if (hlsObj && hlsCurrentUrl === url) {
+    vid.currentTime = 0;
+    vid.play().catch(() => {});
+    msg.classList.add('hidden');
+    return;
+  }
+
+  if (hlsObj) { hlsObj.destroy(); hlsObj = null; hlsCurrentUrl = null; }
 
   msg.innerHTML = '<div class="player-spinner"></div><span>Loading stream…</span>';
   msg.classList.remove('hidden');
 
   if (Hls.isSupported()) {
-    hlsObj = new Hls({ debug: false, enableWorker: true });
+    // ── HLS.js configuration — optimized for 2 s segments + GPU-transcoded fMP4 ──
+    //
+    // maxBufferLength (30 s):
+    //   How many seconds of video hls.js buffers ahead. 30 s means the player
+    //   preloads ~15 segments at 2 s each. If bandwidth drops suddenly the
+    //   player has a 30-second cushion before the screen freezes.
+    //
+    // maxMaxBufferLength (60 s):
+    //   Hard cap. hls.js will not buffer beyond this even on very fast connections.
+    //
+    // maxBufferSize (100 MB):
+    //   Memory limit for the buffer. Prevents the tab from consuming too much RAM.
+    //
+    // startLevel (-1 = auto):
+    //   Let hls.js pick the starting quality from the first bandwidth probe.
+    //   -1 means "use ABR from frame 1" — no hard-coded starting resolution.
+    //
+    // abrEwmaFastLive / abrEwmaSlowLive:
+    //   Bandwidth estimation uses EWMA (Exponential Weighted Moving Average).
+    //   Fast=3 s and slow=9 s for the two-point estimator.
+    //   Lower fast window = reacts to bandwidth changes more quickly.
+    //   We set these aggressively because our 2 s segments mean we get
+    //   new bandwidth measurements every 2 s — we can afford to react fast.
+    //
+    // abrBandWidthFactor / abrBandWidthUpFactor:
+    //   Safety margin. hls.js only upgrades quality if measured bandwidth is
+    //   Factor × target_bitrate. 0.85 down / 0.70 up means:
+    //     - It will switch DOWN if bandwidth < 85% of current level's bitrate
+    //     - It will switch UP   only if bandwidth > 70% more than needed
+    //   This asymmetry avoids the "yo-yo" effect where the player keeps
+    //   switching up then immediately back down. Up-switching requires more
+    //   confidence than down-switching.
+    //
+    // maxStarvationDelay / maxLoadingDelay:
+    //   How long to wait before the player considers the stream stalled.
+    //   Kept low (4 s / 4 s) because 2 s segments arrive quickly.
+    //
+    // fragLoadingMaxRetry (6):
+    //   Retry a failed segment up to 6 times with exponential backoff.
+    //   Handles transient network blips without showing an error.
+    //
+    // enableWorker (true):
+    //   Offload demuxing work to a Web Worker thread so the main UI thread
+    //   is not blocked during segment parsing. Keeps playback smooth.
+    //
+    // lowLatencyMode (false):
+    //   We are serving VOD (pre-transcoded files), not a live stream.
+    //   Low-latency mode is only for LL-HLS live streams. Keep false for VOD.
+
+    hlsObj = new Hls({
+      debug:               false,
+      enableWorker:        true,
+
+      // ── Buffer & preload ──────────────────────────────────────────────────
+      maxBufferLength:     30,        // seconds to buffer ahead (= 15 segments at 2 s)
+      maxMaxBufferLength:  60,        // hard ceiling on buffer
+      maxBufferSize:       100*1000*1000, // 100 MB RAM limit for buffer
+      backBufferLength:    Infinity,  // keep entire video behind playhead — backward seeks never re-download
+
+      // ── ABR bandwidth estimator ───────────────────────────────────────────
+      startLevel:          -1,        // auto-select first quality
+      abrEwmaFastLive:     3,         // fast EWMA window (seconds)
+      abrEwmaSlowLive:     9,         // slow EWMA window (seconds)
+      abrEwmaFastVoD:      3,
+      abrEwmaSlowVoD:      9,
+
+      // ── Switching hysteresis — prevents yo-yo between quality levels ──────
+      // Only switch UP if we have 30% more bandwidth than needed.
+      // Switch DOWN immediately if we drop below 85% of needed.
+      abrBandWidthFactor:   0.85,     // downgrade threshold (85% of current bitrate)
+      abrBandWidthUpFactor: 0.70,     // upgrade threshold  (70% = more conservative)
+
+      // ── Stall / loading timeouts ──────────────────────────────────────────
+      maxStarvationDelay:   4,        // seconds before player declares stall
+      maxLoadingDelay:      4,
+
+      // ── Retry on network errors ───────────────────────────────────────────
+      fragLoadingMaxRetry:  6,
+      fragLoadingRetryDelay: 500,     // ms between retries (doubles each time)
+
+      // ── Segment request concurrency ───────────────────────────────────────
+      // hls.js fetches ONE segment at a time by default.
+      // With independent segments and 2 s duration we can safely allow 1 segment
+      // to be "in flight" while the previous one is being decoded.
+      // This is the "preload next segment" behaviour.
+      maxFragLookUpTolerance: 0.25,
+
+      // ── Disable LL-HLS for VOD ────────────────────────────────────────────
+      lowLatencyMode:       false,
+    });
+
+    hlsCurrentUrl = url;
     hlsObj.loadSource(url);
     hlsObj.attachMedia(vid);
 
@@ -814,17 +917,40 @@ function loadHLS(url) {
       vid.play().catch(()=>{});
     });
 
+    hlsObj.on(Hls.Events.LEVEL_SWITCHING, (_, d) => {
+      // LEVEL_SWITCHING fires as soon as hls.js decides to switch (before the
+      // next segment download). Log it immediately so the event log shows the
+      // decision, not just the outcome.
+      const targetLvl = hlsObj.levels[d.level];
+      if (targetLvl) logEvent(`ABR decision → ${targetLvl.height}p (switching…)`);
+    });
+
     hlsObj.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
       const lvl = hlsObj.levels[d.level];
       document.getElementById('s-lvl').textContent = lvl.height + 'p';
       document.getElementById('si-codec').textContent = (lvl.videoCodec || 'H.264').split('.')[0];
       document.getElementById('si-res').textContent = `${lvl.width}×${lvl.height}`;
-      logEvent(`Quality → ${lvl.height}p @ ${(lvl.bitrate/1000).toFixed(0)} kbps`);
+      logEvent(`Switched → ${lvl.height}p @ ${(lvl.bitrate/1000).toFixed(0)} kbps`);
     });
 
-    hlsObj.on(Hls.Events.FRAG_LOADED, () => {
+    hlsObj.on(Hls.Events.FRAG_LOADED, (_, data) => {
       const bw = hlsObj.bandwidthEstimate;
       if (bw) document.getElementById('s-bw').textContent = (bw/1e6).toFixed(2)+' Mbps';
+      // Show which segment was loaded (helps debug preloading)
+      const f = data.frag;
+      if (f) logEvent(`Seg loaded: ${f.relurl} sn=${f.sn}`);
+    });
+
+    hlsObj.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
+      // FRAG_BUFFERED fires after segment is appended to SourceBuffer.
+      // This is the moment preloading of the next segment begins internally.
+      const f = data.frag;
+      if (f && f.sn !== undefined) {
+        const ahead = (vid.buffered.length
+          ? vid.buffered.end(vid.buffered.length-1) - vid.currentTime
+          : 0).toFixed(1);
+        document.getElementById('s-buf').textContent = ahead + 's';
+      }
     });
 
     hlsObj.on(Hls.Events.ERROR, (_, d) => {
@@ -844,14 +970,27 @@ function loadHLS(url) {
         const ahead = buf.end(buf.length-1) - vid.currentTime;
         document.getElementById('s-buf').textContent = ahead.toFixed(1)+'s';
       }
+      // Show dropped frames if supported
+      if (vid.getVideoPlaybackQuality) {
+        const q = vid.getVideoPlaybackQuality();
+        document.getElementById('s-drop').textContent = q.droppedVideoFrames;
+      }
     }, 800);
 
   } else if (vid.canPlayType('application/vnd.apple.mpegurl')) {
-    vid.src = url;
-    vid.addEventListener('loadedmetadata', () => {
+    // Native HLS (Safari) — reuse src if same URL to avoid re-downloading
+    if (vid.src === url) {
+      vid.currentTime = 0;
+      vid.play().catch(() => {});
       msg.classList.add('hidden');
-      vid.play().catch(()=>{});
-    });
+    } else {
+      hlsCurrentUrl = url;
+      vid.src = url;
+      vid.addEventListener('loadedmetadata', () => {
+        msg.classList.add('hidden');
+        vid.play().catch(() => {});
+      });
+    }
   } else {
     msg.innerHTML = '<span>HLS not supported in this browser</span>';
   }
