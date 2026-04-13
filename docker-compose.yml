@@ -1,29 +1,47 @@
-
-
 # ─────────────────────────────────────────────────────────────────────────────
-# ABR Streaming Service — Docker Compose
+# StreamForge — Docker Compose (GPU-accelerated edition)
 #
-# Services:
-#   postgres  — stores video metadata + job state
-#   redis     — BullMQ job queue backend
-#   api       — Fastify HTTP API (upload, status, list)
-#   worker    — FFmpeg transcoding worker (BullMQ consumer)
-#   nginx     — serves frontend HTML, HLS segments, proxies /api → api:3000
+# Changes from base version:
+#   worker: GPU device passthrough via `deploy.resources.reservations.devices`
+#   worker: GPU_ENCODER=nvenc env var → tells transcoder.js to use h264_nvenc
+#   worker: runtime=nvidia (NVIDIA Container Toolkit)
 #
-# Shared volumes:
-#   uploads-data  — raw uploaded video files  (/data/uploads inside containers)
-#   hls-data      — transcoded HLS segments   (/data/hls    inside containers)
+# ─────────────────────────────────────────────────────────────────────────────
 #
-# After `docker compose up --build`:
-#   Frontend + player:  http://localhost:80
-#   API (direct):       http://localhost:3000
-#   Postgres:           localhost:5432
-#   Redis:              localhost:6379
+# BEFORE RUNNING — GPU PREREQUISITES:
+#
+#  1. Install NVIDIA driver on your host:
+#       https://www.nvidia.com/drivers
+#       Verify: nvidia-smi   (should show your GPU)
+#
+#  2. Install NVIDIA Container Toolkit:
+#       # Ubuntu / Debian:
+#       curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+#       curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
+#           sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | \
+#           sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+#       sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+#       sudo nvidia-ctk runtime configure --runtime=docker
+#       sudo systemctl restart docker
+#
+#  3. Test GPU access in Docker:
+#       docker run --rm --gpus all nvidia/cuda:12.3.1-runtime-ubuntu22.04 nvidia-smi
+#       (should show your GPU model and driver version)
+#
+#  4. Then run: docker compose up --build
+#
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# NO NVIDIA GPU? Change the worker section:
+#   - Remove the `deploy:` block entirely
+#   - Set GPU_ENCODER: "cpu"   (uses libx264 software encoder)
+#   - Or set GPU_ENCODER: "vaapi"  +  add device /dev/dri  (Intel/AMD iGPU)
+#
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
 
-  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -42,7 +60,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # ── Redis ──────────────────────────────────────────────────────────────────
+  # ── Redis ───────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -57,7 +75,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # ── API Server ─────────────────────────────────────────────────────────────
+  # ── API Server ──────────────────────────────────────────────────────────────
   api:
     build:
       context: .
@@ -72,8 +90,7 @@ services:
       DATABASE_URL:  postgres://streaming:streaming_dev@postgres:5432/streaming
       UPLOADS_DIR:   /data/uploads
       HLS_DIR:       /data/hls
-      # This URL is what the API returns to the browser for streaming.
-      # ⚠ CHANGE THIS to your server's IP/hostname if not running locally.
+      # ⚠ Change to your machine's IP if accessing from another device
       NGINX_HLS_URL: http://localhost:80
     volumes:
       - uploads-data:/data/uploads
@@ -84,28 +101,54 @@ services:
       redis:
         condition: service_healthy
 
-  # ── Transcoding Worker ─────────────────────────────────────────────────────
+  # ── Transcoding Worker (GPU-accelerated) ────────────────────────────────────
   worker:
     build:
       context: .
       dockerfile: docker/worker.Dockerfile
     restart: unless-stopped
     environment:
-      REDIS_HOST:        redis
-      REDIS_PORT:        "6379"
-      DATABASE_URL:      postgres://streaming:streaming_dev@postgres:5432/streaming
-      JOB_CONCURRENCY:   "1"       # videos processed in parallel per worker instance
-      RENDITION_CONCURRENCY: "2"   # renditions processed in parallel per video
+      REDIS_HOST:            redis
+      REDIS_PORT:            "6379"
+      DATABASE_URL:          postgres://streaming:streaming_dev@postgres:5432/streaming
+      JOB_CONCURRENCY:       "1"     # parallel videos — keep at 1 per GPU
+      RENDITION_CONCURRENCY: "3"     # GPU can handle more parallel encodes than CPU
+
+      # ── GPU ENCODER SELECTION ──────────────────────────────────────────────
+      # nvenc  = NVIDIA GPU   ← use this if you have an NVIDIA card
+      # vaapi  = Intel/AMD    ← use this for Intel integrated or AMD GPU
+      # cpu    = software     ← fallback, no GPU needed
+      GPU_ENCODER: "nvenc"
+
     volumes:
       - uploads-data:/data/uploads
       - hls-data:/data/hls
+
+    # ── NVIDIA GPU DEVICE PASSTHROUGH ─────────────────────────────────────────
+    # This block exposes all NVIDIA GPUs to the worker container.
+    # The nvidia-container-toolkit translates this into the right cgroup/device
+    # mounts so FFmpeg can call NVENC silicon directly.
+    #
+    # Remove or comment this block if you don't have NVIDIA GPU:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1          # number of GPUs to give the worker (1 is enough)
+              capabilities: [gpu, video]  # 'video' enables NVENC/NVDEC
+
+    # Alternative for Intel/AMD VAAPI — replace deploy block above with:
+    # devices:
+    #   - /dev/dri:/dev/dri     # gives access to DRM render nodes (vaapi)
+
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
 
-  # ── Nginx (Frontend + HLS CDN + API Proxy) ─────────────────────────────────
+  # ── Nginx (Frontend + HLS + API Proxy) ─────────────────────────────────────
   nginx:
     image: nginx:1.25-alpine
     restart: unless-stopped
@@ -113,13 +156,13 @@ services:
       - "80:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./frontend:/usr/share/nginx/html:ro     # serves index.html
-      - hls-data:/data/hls:ro                   # serves HLS segments
+      - ./frontend:/usr/share/nginx/html:ro
+      - hls-data:/data/hls:ro
     depends_on:
       - api
 
 volumes:
   pg-data:
   redis-data:
-  uploads-data:   # raw uploads — shared between api & worker
-  hls-data:       # HLS output  — shared between worker & nginx
+  uploads-data:
+  hls-data:

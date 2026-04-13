@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>StreamForge — ABR Video Platform</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.7/dist/hls.min.js"></script>
+<style>
+/* ── Reset + Root ──────────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --bg0:#070810;
+  --bg1:#0c0e1a;
+  --bg2:#111427;
+  --bg3:#181c33;
+  --border:#1e2340;
+  --border2:#262d4a;
+  --cyan:#22d3ee;
+  --cyan-dim:rgba(34,211,238,.12);
+  --orange:#fb923c;
+  --orange-dim:rgba(251,146,60,.1);
+  --green:#4ade80;
+  --green-dim:rgba(74,222,128,.1);
+  --red:#f87171;
+  --red-dim:rgba(248,113,113,.1);
+  --amber:#fbbf24;
+  --amber-dim:rgba(251,191,36,.1);
+  --text:#dde3f0;
+  --text2:#8892aa;
+  --text3:#555e7a;
+  --mono:'IBM Plex Mono',monospace;
+  --sans:'Outfit',sans-serif;
+  --radius:10px;
+  --shadow:0 4px 24px rgba(0,0,0,.5);
+}
+
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--sans);
+  background:var(--bg0);
+  color:var(--text);
+  min-height:100vh;
+  line-height:1.5;
+}
+
+/* ── Layout ────────────────────────────────────────────────────────────────── */
+.shell{display:flex;min-height:100vh}
+
+/* ── Sidebar ───────────────────────────────────────────────────────────────── */
+.sidebar{
+  width:230px;flex-shrink:0;
+  background:var(--bg1);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  position:sticky;top:0;height:100vh;overflow-y:auto;
+}
+.sb-logo{
+  padding:26px 22px 22px;
+  border-bottom:1px solid var(--border);
+}
+.sb-logo-name{
+  font-family:var(--mono);font-size:14px;font-weight:600;
+  color:var(--cyan);letter-spacing:-.3px;
+}
+.sb-logo-tag{
+  font-size:10px;color:var(--text3);letter-spacing:2px;
+  text-transform:uppercase;margin-top:3px;
+}
+.sb-nav{flex:1;padding:14px 12px;display:flex;flex-direction:column;gap:2px}
+.sb-item{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;border-radius:8px;
+  font-size:13px;font-weight:500;cursor:pointer;
+  color:var(--text2);transition:all .15s;
+  border:1px solid transparent;user-select:none;
+}
+.sb-item:hover{background:var(--bg3);color:var(--text)}
+.sb-item.active{
+  background:var(--cyan-dim);color:var(--cyan);
+  border-color:rgba(34,211,238,.25);
+}
+.sb-item .ico{font-size:14px;width:18px;text-align:center}
+.sb-sep{height:1px;background:var(--border);margin:10px 12px}
+.sb-bottom{
+  padding:14px 14px 18px;border-top:1px solid var(--border);
+  display:flex;flex-direction:column;gap:6px;
+}
+.sb-stat{font-size:11px;color:var(--text3);font-family:var(--mono)}
+.sb-dot{
+  display:inline-block;width:6px;height:6px;border-radius:50%;
+  margin-right:5px;
+}
+.sb-dot.green{background:var(--green);animation:blink 2.5s infinite}
+.sb-dot.red{background:var(--red)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ── Main ──────────────────────────────────────────────────────────────────── */
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{
+  height:58px;background:var(--bg0);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 28px;position:sticky;top:0;z-index:50;
+}
+.page-title{font-size:14px;font-weight:700;letter-spacing:.3px}
+.page-title span{color:var(--text3);margin:0 8px}
+
+/* ── Content ───────────────────────────────────────────────────────────────── */
+.content{padding:26px;display:flex;flex-direction:column;gap:22px}
+
+/* ── Buttons ───────────────────────────────────────────────────────────────── */
+.btn{
+  padding:8px 18px;border-radius:8px;font-family:var(--sans);
+  font-size:13px;font-weight:600;cursor:pointer;
+  border:1px solid var(--border2);background:var(--bg3);
+  color:var(--text);transition:all .15s;
+}
+.btn:hover{background:var(--bg2);border-color:var(--border2)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn-primary{background:var(--cyan);border-color:var(--cyan);color:#000}
+.btn-primary:hover{background:#06b6d4;box-shadow:0 0 18px rgba(34,211,238,.3)}
+.btn-danger{background:var(--red-dim);border-color:var(--red);color:var(--red)}
+.btn-sm{padding:5px 12px;font-size:12px}
+
+/* ── Card / Panel ──────────────────────────────────────────────────────────── */
+.panel{
+  background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;
+}
+.panel-header{
+  padding:15px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.panel-title{font-size:13px;font-weight:700;display:flex;align-items:center;gap:8px}
+.panel-body{padding:22px}
+
+/* ── Upload zone ───────────────────────────────────────────────────────────── */
+.upload-zone{
+  border:2px dashed var(--border2);border-radius:var(--radius);
+  padding:48px 24px;text-align:center;cursor:pointer;
+  transition:all .2s;position:relative;background:var(--bg2);
+}
+.upload-zone:hover,.upload-zone.over{
+  border-color:var(--cyan);
+  background:var(--cyan-dim);
+}
+.upload-zone input{
+  position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;
+}
+.uz-icon{font-size:40px;margin-bottom:12px;display:block;filter:grayscale(.6)}
+.uz-title{font-size:15px;font-weight:700;margin-bottom:5px}
+.uz-hint{font-size:12px;color:var(--text2);font-family:var(--mono)}
+
+/* ── Rendition checkboxes ──────────────────────────────────────────────────── */
+.rendition-grid{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px;
+}
+.r-chip{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 12px;border-radius:7px;border:1px solid var(--border);
+  background:var(--bg2);cursor:pointer;transition:all .15s;font-size:12px;
+}
+.r-chip input{display:none}
+.r-chip:has(input:checked){
+  border-color:rgba(34,211,238,.4);background:var(--cyan-dim);color:var(--cyan);
+}
+.r-check{
+  width:14px;height:14px;border-radius:3px;border:1.5px solid var(--border2);
+  display:flex;align-items:center;justify-content:center;font-size:9px;flex-shrink:0;
+}
+.r-chip:has(input:checked) .r-check{background:var(--cyan);border-color:var(--cyan);color:#000}
+.r-bw{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--text3)}
+
+/* ── Upload progress ───────────────────────────────────────────────────────── */
+.upload-prog-wrap{display:none;margin-top:18px}
+.upload-prog-wrap.show{display:block}
+.prog-label{font-size:12px;font-weight:600;color:var(--text2);display:flex;justify-content:space-between;margin-bottom:5px}
+.prog-bar-bg{height:6px;background:var(--bg3);border-radius:3px;overflow:hidden}
+.prog-bar{height:100%;background:var(--cyan);border-radius:3px;transition:width .2s;width:0%}
+
+/* ── Videos list ───────────────────────────────────────────────────────────── */
+.video-list{display:flex;flex-direction:column;gap:12px}
+
+.video-card{
+  background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);
+  padding:16px 20px;display:grid;
+  grid-template-columns:1fr auto;
+  align-items:start;gap:12px;
+  transition:border-color .15s;
+}
+.video-card:hover{border-color:var(--border2)}
+
+.vc-name{font-weight:700;font-size:14px;margin-bottom:3px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-meta{font-family:var(--mono);font-size:11px;color:var(--text3);
+  display:flex;flex-wrap:wrap;gap:10px;margin-top:3px}
+.vc-id{color:var(--cyan);opacity:.7}
+
+.vc-status{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:11px;font-weight:600;font-family:var(--mono);
+  padding:3px 10px;border-radius:20px;
+}
+.s-uploaded  {background:var(--bg3);color:var(--text2);border:1px solid var(--border)}
+.s-queued    {background:var(--amber-dim);color:var(--amber);border:1px solid rgba(251,191,36,.3)}
+.s-probing,
+.s-transcoding,
+.s-thumbnails{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(34,211,238,.3)}
+.s-complete  {background:var(--green-dim);color:var(--green);border:1px solid rgba(74,222,128,.3)}
+.s-failed    {background:var(--red-dim);color:var(--red);border:1px solid rgba(248,113,113,.3)}
+
+.vc-progress{margin-top:10px}
+.vc-prog-bar-bg{height:4px;background:var(--bg3);border-radius:2px;overflow:hidden}
+.vc-prog-fill{height:100%;border-radius:2px;transition:width .5s}
+.fill-active{background:var(--cyan)}
+.fill-done{background:var(--green)}
+.fill-fail{background:var(--red)}
+
+.vc-actions{display:flex;gap:6px;flex-shrink:0;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
+.vc-renditions{margin-top:8px;display:flex;flex-wrap:wrap;gap:5px}
+.r-badge{
+  font-family:var(--mono);font-size:10px;padding:2px 7px;
+  background:var(--bg3);border-radius:4px;border:1px solid var(--border);
+  color:var(--text2);
+}
+
+/* ── Empty state ───────────────────────────────────────────────────────────── */
+.empty{
+  padding:52px 24px;text-align:center;color:var(--text3);
+}
+.empty-icon{font-size:40px;display:block;margin-bottom:12px;opacity:.5}
+.empty-title{font-size:15px;font-weight:600;margin-bottom:6px;color:var(--text2)}
+.empty-hint{font-size:13px;font-family:var(--mono)}
+
+/* ── Player section ────────────────────────────────────────────────────────── */
+.player-area{display:flex;flex-direction:column;gap:16px}
+.player-wrap{
+  background:#000;border-radius:10px;overflow:hidden;
+  position:relative;aspect-ratio:16/9;max-height:540px;
+}
+video{width:100%;height:100%;display:block}
+.player-msg{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  flex-direction:column;gap:8px;background:rgba(0,0,0,.85);
+  font-family:var(--mono);font-size:13px;color:var(--text2);
+}
+.player-msg.hidden{display:none}
+.player-spinner{
+  width:32px;height:32px;border:3px solid var(--border2);
+  border-top-color:var(--cyan);border-radius:50%;animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.qual-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.qual-label{font-size:11px;color:var(--text3);font-family:var(--mono);margin-right:4px}
+.qual-btn{
+  padding:4px 11px;border-radius:5px;border:1px solid var(--border);
+  background:var(--bg3);font-family:var(--mono);font-size:11px;
+  cursor:pointer;color:var(--text2);transition:all .15s;
+}
+.qual-btn:hover{border-color:var(--border2);color:var(--text)}
+.qual-btn.active{border-color:var(--cyan);color:var(--cyan);background:var(--cyan-dim)}
+
+.player-stats-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:10px;
+}
+.pstat{
+  background:var(--bg2);border:1px solid var(--border);border-radius:8px;
+  padding:10px 14px;
+}
+.pstat-label{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text3);margin-bottom:4px}
+.pstat-val{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--cyan)}
+
+.event-log{
+  height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;
+  font-family:var(--mono);font-size:11px;color:var(--text3);
+  background:var(--bg2);border-radius:8px;padding:10px 12px;
+  border:1px solid var(--border);
+}
+.event-log-item{white-space:nowrap}
+.el-ts{color:var(--text3);margin-right:8px}
+.el-msg{color:var(--cyan)}
+
+/* ── Two-col ───────────────────────────────────────────────────────────────── */
+.two-col{display:grid;grid-template-columns:1fr 360px;gap:20px;align-items:start}
+
+/* ── Input ─────────────────────────────────────────────────────────────────── */
+.text-input{
+  width:100%;padding:9px 13px;background:var(--bg3);
+  border:1px solid var(--border);border-radius:7px;
+  color:var(--text);font-family:var(--mono);font-size:12px;outline:none;
+  transition:border-color .15s;
+}
+.text-input:focus{border-color:var(--cyan)}
+.text-input::placeholder{color:var(--text3)}
+
+/* ── Toast ─────────────────────────────────────────────────────────────────── */
+#toast-wrap{position:fixed;bottom:22px;right:22px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.toast{
+  background:var(--bg3);border:1px solid var(--border2);border-radius:10px;
+  padding:11px 16px;font-size:13px;max-width:310px;
+  animation:toastIn .25s ease;display:flex;gap:10px;align-items:flex-start;
+}
+.toast.ok{border-left:3px solid var(--green)}
+.toast.err{border-left:3px solid var(--red)}
+.toast.info{border-left:3px solid var(--cyan)}
+@keyframes toastIn{from{transform:translateX(16px);opacity:0}to{transform:none;opacity:1}}
+
+/* ── Responsive ────────────────────────────────────────────────────────────── */
+@media(max-width:1000px){
+  .two-col{grid-template-columns:1fr}
+  .player-stats-grid{grid-template-columns:repeat(2,1fr)}
+  .rendition-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:700px){
+  .sidebar{display:none}
+  .content{padding:16px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<!-- ── Sidebar ─────────────────────────────────────────────────────────────── -->
+<aside class="sidebar">
+  <div class="sb-logo">
+    <div class="sb-logo-name">STREAMFORGE</div>
+    <div class="sb-logo-tag">ABR Platform</div>
+  </div>
+  <nav class="sb-nav">
+    <div class="sb-item active" onclick="nav('upload')" id="nav-upload">
+      <span class="ico">⬆</span>Upload
+    </div>
+    <div class="sb-item" onclick="nav('library')" id="nav-library">
+      <span class="ico">▤</span>Library
+    </div>
+    <div class="sb-item" onclick="nav('player')" id="nav-player">
+      <span class="ico">▶</span>Player
+    </div>
+    <div class="sb-sep"></div>
+    <div class="sb-item" onclick="window.open('http://localhost:3001','_blank')">
+      <span class="ico">⊙</span>Job Monitor
+    </div>
+  </nav>
+  <div class="sb-bottom">
+    <div class="sb-stat" id="sb-api-status">
+      <span class="sb-dot red" id="sb-dot"></span>API: checking…
+    </div>
+    <div class="sb-stat" id="sb-queue-stat">Queue: —</div>
+  </div>
+</aside>
+
+<!-- ── Main ────────────────────────────────────────────────────────────────── -->
+<main class="main">
+  <div class="topbar">
+    <div class="page-title" id="page-title">Upload Video</div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-sm" onclick="refreshLibrary()">↻ Refresh</button>
+    </div>
+  </div>
+
+  <!-- ── Upload Section ──────────────────────────────────────────────────── -->
+  <section id="section-upload" class="content">
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">⬆ Upload & Transcode</div>
+        </div>
+        <div class="panel-body">
+
+          <div class="upload-zone" id="upload-zone">
+            <input type="file" id="file-input" accept="video/*"
+              onchange="onFileChosen(this.files[0])"/>
+            <span class="uz-icon">🎬</span>
+            <div class="uz-title">Drop a video file here, or click to browse</div>
+            <div class="uz-hint">MP4 · MOV · MKV · AVI · WebM — max 10 GB</div>
+          </div>
+
+          <div id="chosen-file" style="display:none;margin-top:12px;padding:12px;
+            background:var(--bg3);border-radius:8px;border:1px solid var(--border)">
+            <span id="chosen-name" style="font-weight:600;font-size:13px"></span>
+            <span id="chosen-size" style="font-family:var(--mono);font-size:11px;
+              color:var(--text3);margin-left:8px"></span>
+          </div>
+
+          <!-- Rendition selection -->
+          <div style="margin-top:20px">
+            <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;
+              text-transform:uppercase;color:var(--text3);margin-bottom:8px">
+              Rendition Profiles
+            </div>
+            <div class="rendition-grid">
+              <label class="r-chip"><input type="checkbox" value="240p"/><span class="r-check">✓</span>240p<span class="r-bw">300k</span></label>
+              <label class="r-chip"><input type="checkbox" value="360p" checked/><span class="r-check">✓</span>360p<span class="r-bw">600k</span></label>
+              <label class="r-chip"><input type="checkbox" value="480p" checked/><span class="r-check">✓</span>480p<span class="r-bw">1.2M</span></label>
+              <label class="r-chip"><input type="checkbox" value="720p" checked/><span class="r-check">✓</span>720p<span class="r-bw">2.5M</span></label>
+              <label class="r-chip"><input type="checkbox" value="1080p" checked/><span class="r-check">✓</span>1080p<span class="r-bw">5.0M</span></label>
+              <label class="r-chip"><input type="checkbox" value="1080p-60"/><span class="r-check">✓</span>1080p-60<span class="r-bw">8.0M</span></label>
+            </div>
+          </div>
+
+          <!-- Upload button + progress -->
+          <div style="margin-top:22px;display:flex;gap:10px">
+            <button class="btn btn-primary" id="upload-btn" onclick="startUpload()" disabled>
+              ⬆ Upload &amp; Start Transcoding
+            </button>
+            <button class="btn" onclick="clearUpload()">Clear</button>
+          </div>
+
+          <div class="upload-prog-wrap" id="upload-prog">
+            <div class="prog-label">
+              <span id="prog-label-text">Uploading…</span>
+              <span id="prog-pct">0%</span>
+            </div>
+            <div class="prog-bar-bg"><div class="prog-bar" id="prog-bar"></div></div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Right side info -->
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">ℹ How It Works</div></div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span style="font-size:20px">1️⃣</span>
+              <div>
+                <div style="font-size:13px;font-weight:600">Upload</div>
+                <div style="font-size:12px;color:var(--text2)">Your video is sent directly to the API and saved on disk.</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span style="font-size:20px">2️⃣</span>
+              <div>
+                <div style="font-size:13px;font-weight:600">Transcode</div>
+                <div style="font-size:12px;color:var(--text2)">FFmpeg converts it into every selected rendition as fragmented MP4 HLS segments.</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <span style="font-size:20px">3️⃣</span>
+              <div>
+                <div style="font-size:13px;font-weight:600">Stream</div>
+                <div style="font-size:12px;color:var(--text2)">Nginx serves the HLS segments. The player picks quality automatically via ABR.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">⚙ Transcoding Stack</div></div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:6px;font-family:var(--mono);font-size:11px">
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">Encoder</span><span>FFmpeg + libx264</span>
+            </div>
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">Container</span><span>fMP4 (ISO BMFF)</span>
+            </div>
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">Protocol</span><span>HLS v6</span>
+            </div>
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">Segment Length</span><span>6 seconds</span>
+            </div>
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">Queue</span><span>BullMQ + Redis</span>
+            </div>
+            <div style="display:flex;justify-content:space-between">
+              <span style="color:var(--text3)">ABR Player</span><span>hls.js (BOLA)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Library Section ─────────────────────────────────────────────────── -->
+  <section id="section-library" class="content" style="display:none">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">▤ Video Library</div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--text3)" id="lib-count">—</div>
+      </div>
+      <div class="panel-body" style="padding:16px 20px">
+        <div id="video-list">
+          <div class="empty">
+            <span class="empty-icon">📭</span>
+            <div class="empty-title">Loading videos…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Player Section ──────────────────────────────────────────────────── -->
+  <section id="section-player" class="content" style="display:none">
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">▶ HLS Adaptive Bitrate Player</div>
+          <div style="font-family:var(--mono);font-size:11px;color:var(--text3)" id="player-video-name"></div>
+        </div>
+        <div class="panel-body" style="padding:16px">
+          <div class="player-wrap">
+            <video id="vid" controls></video>
+            <div class="player-msg" id="player-msg">
+              <span style="font-size:28px">▶</span>
+              <span>Select a video from Library to stream</span>
+            </div>
+          </div>
+
+          <div style="margin-top:14px">
+            <div class="qual-row" id="qual-row">
+              <span class="qual-label">Quality:</span>
+              <button class="qual-btn active" onclick="setQuality(-1,this)">Auto (ABR)</button>
+            </div>
+          </div>
+
+          <!-- Manual URL input -->
+          <div style="margin-top:14px;display:flex;gap:8px">
+            <input class="text-input" id="manual-url"
+              placeholder="Or paste a .m3u8 URL directly…"/>
+            <button class="btn" onclick="loadManualURL()">Load</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">∿ ABR Live Stats</div></div>
+          <div class="panel-body" style="padding:14px">
+            <div class="player-stats-grid">
+              <div class="pstat"><div class="pstat-label">Bandwidth</div><div class="pstat-val" id="s-bw">—</div></div>
+              <div class="pstat"><div class="pstat-label">Level</div><div class="pstat-val" id="s-lvl">—</div></div>
+              <div class="pstat"><div class="pstat-label">Buffer</div><div class="pstat-val" id="s-buf">—</div></div>
+              <div class="pstat"><div class="pstat-label">Dropped</div><div class="pstat-val" id="s-drop" style="color:var(--text2)">0</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">📋 Event Log</div></div>
+          <div class="panel-body" style="padding:10px 14px">
+            <div class="event-log" id="event-log"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">ℹ Stream Info</div></div>
+          <div class="panel-body" style="padding:12px 16px">
+            <div style="display:flex;flex-direction:column;gap:7px;font-family:var(--mono);font-size:11px" id="stream-info">
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">Protocol</span><span>HLS</span></div>
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">Container</span><span>fMP4</span></div>
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">Segment</span><span>6 s</span></div>
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">ABR</span><span style="color:var(--cyan)">BOLA</span></div>
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">Codec</span><span id="si-codec">—</span></div>
+              <div style="display:flex;justify-content:space-between"><span style="color:var(--text3)">Resolution</span><span id="si-res">—</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<!-- Toast -->
+<div id="toast-wrap"></div>
+
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+// API_URL is proxied through nginx on port 80, but can be changed here
+const API_URL = window.location.hostname === 'localhost'
+  ? 'http://localhost:3000'
+  : `http://${window.location.hostname}:3000`;
+
+// ── Navigation ──────────────────────────────────────────────────────────────
+const SECTIONS = ['upload','library','player'];
+const TITLES   = { upload: 'Upload Video', library: 'Video Library', player: 'HLS Player' };
+
+function nav(name) {
+  SECTIONS.forEach(s => {
+    document.getElementById(`section-${s}`).style.display = s===name ? 'flex' : 'none';
+    document.getElementById(`nav-${s}`)?.classList.toggle('active', s===name);
+  });
+  document.getElementById('page-title').textContent = TITLES[name] || name;
+  if (name === 'library') refreshLibrary();
+}
+
+// ── File selection ─────────────────────────────────────────────────────────
+let chosenFile = null;
+
+function onFileChosen(file) {
+  if (!file) return;
+  chosenFile = file;
+  document.getElementById('chosen-file').style.display = 'block';
+  document.getElementById('chosen-name').textContent = file.name;
+  document.getElementById('chosen-size').textContent = fmtBytes(file.size);
+  document.getElementById('upload-btn').disabled = false;
+}
+
+function clearUpload() {
+  chosenFile = null;
+  document.getElementById('file-input').value = '';
+  document.getElementById('chosen-file').style.display = 'none';
+  document.getElementById('upload-btn').disabled = true;
+  document.getElementById('upload-prog').classList.remove('show');
+}
+
+// Drag & drop
+const uz = document.getElementById('upload-zone');
+uz.addEventListener('dragover', e => { e.preventDefault(); uz.classList.add('over'); });
+uz.addEventListener('dragleave', () => uz.classList.remove('over'));
+uz.addEventListener('drop', e => {
+  e.preventDefault(); uz.classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) { document.getElementById('file-input').files = e.dataTransfer.files; onFileChosen(f); }
+});
+
+// ── Upload ─────────────────────────────────────────────────────────────────
+async function startUpload() {
+  if (!chosenFile) return;
+
+  const renditions = [...document.querySelectorAll('.r-chip input:checked')].map(i => i.value);
+  if (!renditions.length) { toast('Select at least one rendition', 'err'); return; }
+
+  document.getElementById('upload-btn').disabled = true;
+  document.getElementById('upload-prog').classList.add('show');
+
+  const fd = new FormData();
+  fd.append('file', chosenFile, chosenFile.name);
+  fd.append('renditions', renditions.join(','));
+
+  // XHR for upload progress
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', `${API_URL}/api/videos/upload`);
+
+  xhr.upload.onprogress = e => {
+    if (e.lengthComputable) {
+      const pct = Math.round(e.loaded / e.total * 100);
+      setBar(pct, 'Uploading…');
+    }
+  };
+
+  xhr.onload = () => {
+    try {
+      const res = JSON.parse(xhr.responseText);
+      if (xhr.status >= 400) throw new Error(res.error || 'Upload failed');
+      setBar(100, 'Upload complete — transcoding queued');
+      toast(`Uploaded! Transcoding queued for ${chosenFile.name}`, 'ok');
+      setTimeout(() => { nav('library'); clearUpload(); }, 1500);
+    } catch(e) { toast(e.message, 'err'); document.getElementById('upload-btn').disabled = false; }
+  };
+
+  xhr.onerror = () => { toast('Network error during upload', 'err'); document.getElementById('upload-btn').disabled = false; };
+  xhr.send(fd);
+}
+
+function setBar(pct, label) {
+  document.getElementById('prog-bar').style.width = pct + '%';
+  document.getElementById('prog-pct').textContent = pct + '%';
+  document.getElementById('prog-label-text').textContent = label;
+}
+
+// ── Library ────────────────────────────────────────────────────────────────
+let pollingTimers = {};
+
+async function refreshLibrary() {
+  try {
+    const res = await fetch(`${API_URL}/api/videos`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const videos = await res.json();
+
+    document.getElementById('lib-count').textContent = `${videos.length} video${videos.length!==1?'s':''}`;
+
+    const el = document.getElementById('video-list');
+    if (!videos.length) {
+      el.innerHTML = `<div class="empty">
+        <span class="empty-icon">📭</span>
+        <div class="empty-title">No videos yet</div>
+        <div class="empty-hint">Upload a video to get started</div>
+      </div>`;
+      return;
+    }
+
+    el.innerHTML = '<div class="video-list">' + videos.map(v => videoCard(v)).join('') + '</div>';
+
+    // Auto-poll for in-progress videos
+    videos.forEach(v => {
+      if (['queued','probing','transcoding','thumbnails'].includes(v.status)) {
+        if (!pollingTimers[v.videoId]) {
+          pollingTimers[v.videoId] = setInterval(() => pollVideo(v.videoId), 3000);
+        }
+      } else {
+        clearInterval(pollingTimers[v.videoId]);
+        delete pollingTimers[v.videoId];
+      }
+    });
+
+  } catch(e) {
+    document.getElementById('video-list').innerHTML =
+      `<div class="empty"><span class="empty-icon">⚠️</span><div class="empty-title">Could not load videos</div><div class="empty-hint">${e.message}</div></div>`;
+  }
+}
+
+async function pollVideo(videoId) {
+  try {
+    const res = await fetch(`${API_URL}/api/videos/${videoId}/status`);
+    if (!res.ok) return;
+    const s = await res.json();
+
+    const card = document.getElementById(`card-${videoId}`);
+    if (!card) return;
+
+    const statusEl = card.querySelector('.vc-status');
+    if (statusEl) { statusEl.className = `vc-status s-${s.status}`; statusEl.textContent = s.status; }
+
+    const fill = card.querySelector('.vc-prog-fill');
+    const prog = s.progress;
+    if (fill && prog) {
+      fill.style.width = (prog.percent || 0) + '%';
+      fill.className = `vc-prog-fill ${s.status==='complete'?'fill-done':s.status==='failed'?'fill-fail':'fill-active'}`;
+    }
+
+    if (s.status === 'complete' || s.status === 'failed') {
+      clearInterval(pollingTimers[videoId]);
+      delete pollingTimers[videoId];
+      refreshLibrary(); // full refresh to show stream button
+    }
+  } catch(_) {}
+}
+
+function videoCard(v) {
+  const progress = v.status === 'complete' ? 100 : 0;
+  const fillClass = v.status === 'complete' ? 'fill-done' : v.status === 'failed' ? 'fill-fail' : 'fill-active';
+  const showStream = v.status === 'complete' && v.streamUrl;
+  const rendBadges = (v.renditionsDone && v.renditionsDone.length ? v.renditionsDone : v.renditions)
+    .map(r => `<span class="r-badge">${r}</span>`).join('');
+
+  return `<div class="video-card" id="card-${v.videoId}">
+    <div>
+      <div class="vc-name" title="${esc(v.name)}">${esc(v.name)}</div>
+      <div class="vc-meta">
+        <span class="vc-id">${v.videoId.slice(0,13)}…</span>
+        <span>${fmtBytes(v.size)}</span>
+        <span>${timeAgo(v.createdAt)}</span>
+      </div>
+      ${rendBadges ? `<div class="vc-renditions">${rendBadges}</div>` : ''}
+      <div class="vc-progress" style="margin-top:8px">
+        <div class="vc-prog-bar-bg">
+          <div class="vc-prog-fill ${fillClass}" style="width:${progress}%"></div>
+        </div>
+      </div>
+    </div>
+    <div class="vc-actions">
+      <span class="vc-status s-${v.status}">${v.status}</span>
+      ${showStream ? `<button class="btn btn-primary btn-sm" onclick="openPlayer('${esc(v.streamUrl)}','${esc(v.name)}')">▶ Stream</button>` : ''}
+      <button class="btn btn-danger btn-sm" onclick="deleteVideo('${v.videoId}')">✕</button>
+    </div>
+  </div>`;
+}
+
+async function deleteVideo(videoId) {
+  if (!confirm('Delete this video and all its segments?')) return;
+  try {
+    const r = await fetch(`${API_URL}/api/videos/${videoId}`, { method: 'DELETE' });
+    if (r.status === 204) { toast('Video deleted', 'ok'); refreshLibrary(); }
+    else toast('Delete failed', 'err');
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+// ── Player ─────────────────────────────────────────────────────────────────
+let hlsObj = null;
+
+function openPlayer(url, name) {
+  nav('player');
+  document.getElementById('player-video-name').textContent = name || '';
+  loadHLS(url);
+}
+
+function loadManualURL() {
+  const url = document.getElementById('manual-url').value.trim();
+  if (url) loadHLS(url);
+}
+
+function loadHLS(url) {
+  const vid = document.getElementById('vid');
+  const msg = document.getElementById('player-msg');
+
+  if (hlsObj) { hlsObj.destroy(); hlsObj = null; }
+
+  msg.innerHTML = '<div class="player-spinner"></div><span>Loading stream…</span>';
+  msg.classList.remove('hidden');
+
+  if (Hls.isSupported()) {
+    // ── HLS.js configuration — optimized for 2 s segments + GPU-transcoded fMP4 ──
+    //
+    // maxBufferLength (30 s):
+    //   How many seconds of video hls.js buffers ahead. 30 s means the player
+    //   preloads ~15 segments at 2 s each. If bandwidth drops suddenly the
+    //   player has a 30-second cushion before the screen freezes.
+    //
+    // maxMaxBufferLength (60 s):
+    //   Hard cap. hls.js will not buffer beyond this even on very fast connections.
+    //
+    // maxBufferSize (100 MB):
+    //   Memory limit for the buffer. Prevents the tab from consuming too much RAM.
+    //
+    // startLevel (-1 = auto):
+    //   Let hls.js pick the starting quality from the first bandwidth probe.
+    //   -1 means "use ABR from frame 1" — no hard-coded starting resolution.
+    //
+    // abrEwmaFastLive / abrEwmaSlowLive:
+    //   Bandwidth estimation uses EWMA (Exponential Weighted Moving Average).
+    //   Fast=3 s and slow=9 s for the two-point estimator.
+    //   Lower fast window = reacts to bandwidth changes more quickly.
+    //   We set these aggressively because our 2 s segments mean we get
+    //   new bandwidth measurements every 2 s — we can afford to react fast.
+    //
+    // abrBandWidthFactor / abrBandWidthUpFactor:
+    //   Safety margin. hls.js only upgrades quality if measured bandwidth is
+    //   Factor × target_bitrate. 0.85 down / 0.70 up means:
+    //     - It will switch DOWN if bandwidth < 85% of current level's bitrate
+    //     - It will switch UP   only if bandwidth > 70% more than needed
+    //   This asymmetry avoids the "yo-yo" effect where the player keeps
+    //   switching up then immediately back down. Up-switching requires more
+    //   confidence than down-switching.
+    //
+    // maxStarvationDelay / maxLoadingDelay:
+    //   How long to wait before the player considers the stream stalled.
+    //   Kept low (4 s / 4 s) because 2 s segments arrive quickly.
+    //
+    // fragLoadingMaxRetry (6):
+    //   Retry a failed segment up to 6 times with exponential backoff.
+    //   Handles transient network blips without showing an error.
+    //
+    // enableWorker (true):
+    //   Offload demuxing work to a Web Worker thread so the main UI thread
+    //   is not blocked during segment parsing. Keeps playback smooth.
+    //
+    // lowLatencyMode (false):
+    //   We are serving VOD (pre-transcoded files), not a live stream.
+    //   Low-latency mode is only for LL-HLS live streams. Keep false for VOD.
+
+    hlsObj = new Hls({
+      debug:               false,
+      enableWorker:        true,
+
+      // ── Buffer & preload ──────────────────────────────────────────────────
+      maxBufferLength:     30,        // seconds to buffer ahead (= 15 segments at 2 s)
+      maxMaxBufferLength:  60,        // hard ceiling on buffer
+      maxBufferSize:       100*1000*1000, // 100 MB RAM limit for buffer
+      backBufferLength:    10,        // keep 10 s behind playhead (for back-seeks)
+
+      // ── ABR bandwidth estimator ───────────────────────────────────────────
+      startLevel:          -1,        // auto-select first quality
+      abrEwmaFastLive:     3,         // fast EWMA window (seconds)
+      abrEwmaSlowLive:     9,         // slow EWMA window (seconds)
+      abrEwmaFastVoD:      3,
+      abrEwmaSlowVoD:      9,
+
+      // ── Switching hysteresis — prevents yo-yo between quality levels ──────
+      // Only switch UP if we have 30% more bandwidth than needed.
+      // Switch DOWN immediately if we drop below 85% of needed.
+      abrBandWidthFactor:   0.85,     // downgrade threshold (85% of current bitrate)
+      abrBandWidthUpFactor: 0.70,     // upgrade threshold  (70% = more conservative)
+
+      // ── Stall / loading timeouts ──────────────────────────────────────────
+      maxStarvationDelay:   4,        // seconds before player declares stall
+      maxLoadingDelay:      4,
+
+      // ── Retry on network errors ───────────────────────────────────────────
+      fragLoadingMaxRetry:  6,
+      fragLoadingRetryDelay: 500,     // ms between retries (doubles each time)
+
+      // ── Segment request concurrency ───────────────────────────────────────
+      // hls.js fetches ONE segment at a time by default.
+      // With independent segments and 2 s duration we can safely allow 1 segment
+      // to be "in flight" while the previous one is being decoded.
+      // This is the "preload next segment" behaviour.
+      maxFragLookUpTolerance: 0.25,
+
+      // ── Disable LL-HLS for VOD ────────────────────────────────────────────
+      lowLatencyMode:       false,
+    });
+
+    hlsObj.loadSource(url);
+    hlsObj.attachMedia(vid);
+
+    hlsObj.on(Hls.Events.MANIFEST_PARSED, (_, d) => {
+      logEvent(`Manifest: ${d.levels.length} quality levels`);
+      if (!d.levels || d.levels.length === 0) {
+        msg.innerHTML = '<span>⚠ Stream error: manifest parsed but no quality levels found</span>';
+        msg.classList.remove('hidden');
+        return;
+      }
+      msg.classList.add('hidden');
+      buildQualBtns(d.levels);
+      vid.play().catch(()=>{});
+    });
+
+    hlsObj.on(Hls.Events.LEVEL_SWITCHING, (_, d) => {
+      // LEVEL_SWITCHING fires as soon as hls.js decides to switch (before the
+      // next segment download). Log it immediately so the event log shows the
+      // decision, not just the outcome.
+      const targetLvl = hlsObj.levels[d.level];
+      if (targetLvl) logEvent(`ABR decision → ${targetLvl.height}p (switching…)`);
+    });
+
+    hlsObj.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
+      const lvl = hlsObj.levels[d.level];
+      document.getElementById('s-lvl').textContent = lvl.height + 'p';
+      document.getElementById('si-codec').textContent = (lvl.videoCodec || 'H.264').split('.')[0];
+      document.getElementById('si-res').textContent = `${lvl.width}×${lvl.height}`;
+      logEvent(`Switched → ${lvl.height}p @ ${(lvl.bitrate/1000).toFixed(0)} kbps`);
+    });
+
+    hlsObj.on(Hls.Events.FRAG_LOADED, (_, data) => {
+      const bw = hlsObj.bandwidthEstimate;
+      if (bw) document.getElementById('s-bw').textContent = (bw/1e6).toFixed(2)+' Mbps';
+      // Show which segment was loaded (helps debug preloading)
+      const f = data.frag;
+      if (f) logEvent(`Seg loaded: ${f.relurl} sn=${f.sn}`);
+    });
+
+    hlsObj.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
+      // FRAG_BUFFERED fires after segment is appended to SourceBuffer.
+      // This is the moment preloading of the next segment begins internally.
+      const f = data.frag;
+      if (f && f.sn !== undefined) {
+        const ahead = (vid.buffered.length
+          ? vid.buffered.end(vid.buffered.length-1) - vid.currentTime
+          : 0).toFixed(1);
+        document.getElementById('s-buf').textContent = ahead + 's';
+      }
+    });
+
+    hlsObj.on(Hls.Events.ERROR, (_, d) => {
+      logEvent(`HLS error: type=${d.type} details=${d.details} fatal=${String(!!d.fatal)}`);
+      if (d.fatal) {
+        msg.innerHTML =
+          `<span>⚠ Stream error: ${esc(d.details || 'unknown')}</span>` +
+          `<div style="font-family:var(--mono);font-size:11px;opacity:.8;margin-top:6px;word-break:break-all">${esc(url)}</div>`;
+        msg.classList.remove('hidden');
+      }
+    });
+
+    setInterval(() => {
+      if (!hlsObj || !vid) return;
+      const buf = vid.buffered;
+      if (buf.length) {
+        const ahead = buf.end(buf.length-1) - vid.currentTime;
+        document.getElementById('s-buf').textContent = ahead.toFixed(1)+'s';
+      }
+      // Show dropped frames if supported
+      if (vid.getVideoPlaybackQuality) {
+        const q = vid.getVideoPlaybackQuality();
+        document.getElementById('s-drop').textContent = q.droppedVideoFrames;
+      }
+    }, 800);
+
+  } else if (vid.canPlayType('application/vnd.apple.mpegurl')) {
+    vid.src = url;
+    vid.addEventListener('loadedmetadata', () => {
+      msg.classList.add('hidden');
+      vid.play().catch(()=>{});
+    });
+  } else {
+    msg.innerHTML = '<span>HLS not supported in this browser</span>';
+  }
+}
+
+function buildQualBtns(levels) {
+  const row = document.getElementById('qual-row');
+  row.innerHTML = '<span class="qual-label">Quality:</span>' +
+    '<button class="qual-btn active" onclick="setQuality(-1,this)">Auto (ABR)</button>' +
+    levels.map((l,i) => `<button class="qual-btn" onclick="setQuality(${i},this)">${l.height}p</button>`).join('');
+}
+
+function setQuality(level, btn) {
+  if (hlsObj) hlsObj.currentLevel = level;
+  document.querySelectorAll('.qual-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function logEvent(msg) {
+  const el = document.getElementById('event-log');
+  if (!el) return;
+  const ts = new Date().toTimeString().slice(0,8);
+  const item = document.createElement('div');
+  item.className = 'event-log-item';
+  item.innerHTML = `<span class="el-ts">${ts}</span><span class="el-msg">${esc(msg)}</span>`;
+  el.prepend(item);
+  while (el.children.length > 40) el.removeChild(el.lastChild);
+}
+
+// ── API health check ────────────────────────────────────────────────────────
+async function checkApiHealth() {
+  try {
+    const r = await fetch(`${API_URL}/health`, { signal: AbortSignal.timeout(3000) });
+    const ok = r.ok;
+    document.getElementById('sb-dot').className = `sb-dot ${ok?'green':'red'}`;
+    document.getElementById('sb-api-status').innerHTML =
+      `<span class="sb-dot ${ok?'green':'red'}"></span>API: ${ok?'online':'error'}`;
+  } catch {
+    document.getElementById('sb-api-status').innerHTML =
+      `<span class="sb-dot red"></span>API: offline`;
+  }
+}
+
+// ── Toast ───────────────────────────────────────────────────────────────────
+function toast(msg, type='info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<span>${type==='ok'?'✓':type==='err'?'✗':'ℹ'}</span><span>${esc(msg)}</span>`;
+  document.getElementById('toast-wrap').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+function fmtBytes(b) {
+  if (!b) return '—';
+  if (b < 1024*1024) return (b/1024).toFixed(1)+' KB';
+  if (b < 1024**3) return (b/1024**2).toFixed(1)+' MB';
+  return (b/1024**3).toFixed(2)+' GB';
+}
+
+function timeAgo(ts) {
+  if (!ts) return '—';
+  const s = Math.floor((Date.now()-new Date(ts))/1000);
+  if (s<60) return `${s}s ago`;
+  if (s<3600) return `${Math.floor(s/60)}m ago`;
+  if (s<86400) return `${Math.floor(s/3600)}h ago`;
+  return `${Math.floor(s/86400)}d ago`;
+}
+
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init ────────────────────────────────────────────────────────────────────
+checkApiHealth();
+setInterval(checkApiHealth, 10000);
+</script>
+</body>
+</html>
